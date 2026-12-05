@@ -1,6 +1,6 @@
 # MicroForge OS
 
-3D micro-factory workbench for parametric part customization, production queue, spool inventory and illustrative profitability analytics. Data is seeded and held in memory; it is not linked to physical printers or live orders. Local Ollama-assisted analysis and CAD drafting require a downloaded local model. Review generated CAD before manufacturing.
+3D micro-factory workbench for parametric part customization, production queue, spool inventory and illustrative profitability analytics. Data is seeded and held in memory; it is not linked to physical printers or live orders. Local Ollama-assisted part-specification drafts require a downloaded local model. The separate OpenSCAD endpoint exports dimension-checked rectangular block and centered-bore templates without inference. Review generated CAD before manufacturing.
 
 ## Quick start (macOS, Linux, Windows)
 
@@ -34,3 +34,5 @@ Run `npm run build && npm test` to exercise the production server and representa
 Source maintained by Dusty McLean. Proprietary; no license to redistribute is granted.
 
 The seeded names, orders, costs and inventory are fictional demonstration values. This is not connected to physical equipment or a safety-certified manufacturing system.
+
+The OpenSCAD endpoint accepts only supported geometry templates. It rejects unsupported custom features rather than passing off unverified model output as valid CAD. The local vision-model path is optional and has not been exercised with an installed vision model.

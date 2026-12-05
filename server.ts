@@ -359,21 +359,20 @@ Analyze this request and generate the complete parametric engineering spec, slic
   }
 });
 
-// 2. API: Generate OpenSCAD / Procedural CAD script
-app.post('/api/generate-cad-script', async (req, res) => {
-  try {
-    const { partName, dimensions, features } = req.body;
-
-    const code = await localAI(`Generate a clean, parametric OpenSCAD script for:
-Part: ${partName}
-Dimensions: Length ${dimensions?.length}mm, Width ${dimensions?.width}mm, Height ${dimensions?.height}mm, Wall ${dimensions?.wallThickness}mm, Bore ${dimensions?.boreDiameter || 0}mm
-Features: ${features || 'chamfered edges, mounting holes, reinforced stress gussets'}.
-Include variables at top so user can customize dimensions directly. Return raw OpenSCAD code with comments.`, 'Return concise plain OpenSCAD source only, at most 350 tokens. This is a draft for manual inspection, not verified manufacture-ready code.');
-    return res.json({ success: true, code: code.replace(/^```(?:openscad)?\s*/i,'').replace(/\s*```$/,'') });
-
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message });
+// 2. API: deterministic, bounded parametric OpenSCAD export
+app.post('/api/generate-cad-script', (req, res) => {
+  const d=req.body?.dimensions;
+  const values=[d?.length,d?.width,d?.height,d?.boreDiameter??0];
+  if(values.some(v=>typeof v!=='number'||!Number.isFinite(v)||v<0||v>1000)||values.slice(0,3).some(v=>v<=0)||values[3]>=Math.min(values[0],values[1])) {
+    return res.status(400).json({success:false,error:'Provide positive dimensions in mm (max 1000) and optional centered bore smaller than width and length.'});
   }
+  const [l,w,h,b]=values;
+  const features=String(req.body?.features||'').trim().toLowerCase();
+  if(features && !['solid cube','solid cube only; use a cube() call','solid block','centered bore','mounting hole'].includes(features)) {
+    return res.status(422).json({success:false,error:'This deterministic exporter supports solid rectangular blocks and centered circular bores only. Other features require manual CAD design.'});
+  }
+  const code='// MicroForge OS: dimensioned template, review before fabrication.\n$fn = 64;\nlength = '+l+';\nwidth = '+w+';\nheight = '+h+';\nbore = '+b+';\n'+(b>0?'difference() {\n  cube([length,width,height]);\n  translate([length/2,width/2,-0.1]) cylinder(h=height+0.2,d=bore);\n}\n':'cube([length,width,height]);\n');
+  return res.json({success:true,code,mode:'deterministic-template'});
 });
 
 // 3. API: Get Orders & Queue

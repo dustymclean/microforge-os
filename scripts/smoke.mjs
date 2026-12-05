@@ -22,5 +22,11 @@ try {
     await res.json();
     console.log('PASS',path,status);
   }
+  const cad = await fetch(base+'/api/generate-cad-script',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dimensions:{length:20,width:30,height:10,boreDiameter:5},features:'centered bore'})});
+  assert.equal(cad.status,200);
+  const exported=await cad.json(); assert.match(exported.code,/difference\(\)/); assert.match(exported.code,/cylinder\(h=height\+0.2,d=bore\)/);
+  const bad=await fetch(base+'/api/generate-cad-script',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dimensions:{length:-1,width:20,height:10}})});
+  assert.equal(bad.status,400);
+  console.log('PASS CAD template and invalid dimension checks');
   console.log('PASS production HTTP smoke test');
 } finally {child.kill('SIGTERM');}
