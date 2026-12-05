@@ -2,7 +2,32 @@ import express from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+const Type = { OBJECT:'object', ARRAY:'array', STRING:'string', NUMBER:'number' };
+async function localAI(prompt: string, system: string, format?: any, image?: string) {
+  const model = (image ? process.env.OLLAMA_VISION_MODEL : process.env.OLLAMA_MODEL) || (image ? '' : 'qwen2.5:3b');
+  if (!model || /cloud/i.test(model)) throw new Error('Configure a downloaded local Ollama model; image input requires OLLAMA_VISION_MODEL.');
+  const url='http://127.0.0.1:11434';
+  const tags=await fetch(url+'/api/tags',{signal:AbortSignal.timeout(5000)});
+  if(!tags.ok) throw new Error('Local Ollama unavailable.');
+  const {models}=await tags.json() as any;
+  if(!models?.some((m:any)=>(m.name===model||m.name===model+':latest')&&m.size>0&&!m.remote_host)) throw new Error('Download the configured local model with ollama pull '+model);
+  const response=await fetch(url+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({model,stream:false,format,options:{temperature:0,num_predict:format?1800:600},messages:[{role:'system',content:system},{role:'user',content:prompt,...(image?{images:[image]}:{})}]})});
+  if(!response.ok) throw new Error('Local Ollama returned '+response.status);
+  const data=await response.json() as any;
+  if(typeof data.message?.content!=='string') throw new Error('Invalid Ollama response');
+  return data.message.content;
+}
+function requireAll(schema:any):any {
+ if(schema.type==='object'){schema.required=Object.keys(schema.properties);Object.values(schema.properties).forEach(requireAll);}
+ if(schema.type==='array')requireAll(schema.items);
+ return schema;
+}
+function valid(schema:any,value:any):boolean {
+ if(schema.type==='object')return value!==null&&typeof value==='object'&&schema.required.every((k:string)=>valid(schema.properties[k],value[k]));
+ if(schema.type==='array')return Array.isArray(value)&&value.every(v=>valid(schema.items,v));
+ if(schema.type==='number')return typeof value==='number'&&Number.isFinite(value);
+ return typeof value===schema.type;
+}
 
 dotenv.config();
 
@@ -14,15 +39,6 @@ const PORT = Number(process.env.PORT || 3000);
 
 app.use(express.json({ limit: '30mb' }));
 
-// Server-side Google Gen AI initialization
-const getAI = () => new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY || '',
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
 
 // In-memory data store for live sessions (with rich seeded production orders & inventory)
 interface SpoolInventory {
@@ -55,7 +71,7 @@ let inventory: SpoolInventory[] = [
   },
   {
     id: 'spool-02',
-    name: 'FDA-Compliant Food-Safe PETG (Clear/Natural)',
+    name: 'Example PETG (verify food-contact suitability) (Clear/Natural)',
     material: 'FOOD_PETG',
     color: 'Natural Translucent',
     colorHex: '#e2e8f0',
@@ -138,7 +154,7 @@ let productionOrders: ProductionOrder[] = [
     id: 'ord-101',
     orderNumber: 'MF-2026-089',
     customerName: 'Marcus Vance',
-    customerCompany: 'Pixie’s Distribution Hub #4',
+    customerCompany: 'Sample Distribution Hub',
     partName: 'Zebra TC57 Forklift Cradle Mount & Cable Clamp',
     category: 'Warehouse & Logistics',
     material: 'Carbon-Fiber Reinforced PETG',
@@ -163,10 +179,10 @@ let productionOrders: ProductionOrder[] = [
     id: 'ord-102',
     orderNumber: 'MF-2026-088',
     customerName: 'Elena Rostova',
-    customerCompany: 'Pixie’s Pantry Artisan Kitchen',
+    customerCompany: 'Sample Artisan Kitchen',
     partName: 'Food-Safe Heavy-Syrup Pump Anti-Drip Nozzle Lock',
     category: 'Food Service & Pantry',
-    material: 'FDA-Compliant Food-Safe PETG',
+    material: 'Example PETG (verify food-contact suitability)',
     quantity: 4,
     estimatedGrams: 92,
     printTimeMinutes: 110,
@@ -188,7 +204,7 @@ let productionOrders: ProductionOrder[] = [
     id: 'ord-103',
     orderNumber: 'MF-2026-087',
     customerName: 'Ray Delgado',
-    customerCompany: 'R3D Consulting Field Lab',
+    customerCompany: 'Sample Field Lab',
     partName: '5S Rapid Caliper & Dial Indicator Shadow Dock',
     category: 'Industrial & Repair',
     material: 'Engineering PLA-Tough (Safety High-Vis)',
@@ -216,7 +232,7 @@ let productionOrders: ProductionOrder[] = [
     customerCompany: 'Metro Roasters Supply',
     partName: 'Bespoke Gravity Bean Hopper Gate Slide Restrictor',
     category: 'Food Service & Pantry',
-    material: 'FDA-Compliant Food-Safe PETG',
+    material: 'Example PETG (verify food-contact suitability)',
     quantity: 8,
     estimatedGrams: 240,
     printTimeMinutes: 260,
@@ -259,26 +275,8 @@ Turnaround: ${urgency}
 
 Analyze this request and generate the complete parametric engineering spec, slicer configuration, and automated invoice pricing quote.`;
 
-    let parts: any[] = [];
-    if (imageBase64) {
-      // Clean base64 header if present
-      const cleanBase64 = imageBase64.replace(/^data:image\/[a-z]+;base64,/, '');
-      parts.push({
-        inlineData: {
-          mimeType: 'image/jpeg',
-          data: cleanBase64,
-        },
-      });
-    }
-    parts.push({ text: userPromptText });
-
-    const response = await getAI().models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: { parts },
-      config: {
-        systemInstruction: systemPrompt,
-        responseMimeType: 'application/json',
-        responseSchema: {
+    const cleanImage = typeof imageBase64==='string' && imageBase64 ? imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '') : undefined;
+    const schema = requireAll({
           type: Type.OBJECT,
           properties: {
             partName: { type: Type.STRING, description: 'Engineering title of the manufactured part' },
@@ -333,15 +331,27 @@ Analyze this request and generate the complete parametric engineering spec, slic
             }
           },
           required: ['partName', 'partSummary', 'recommendedMaterial', 'dimensionsMm', 'slicerConfig', 'pricingEconomics'],
-        },
-      },
-    });
-
-    const parsed = JSON.parse(response.text || '{}');
+        });
+    const raw = await localAI(userPromptText, systemPrompt + ' All dimensions, costs and manufacturing parameters are unverified estimates. Do not infer actual dimensions from an unscaled image. Never claim food-contact, load-bearing or regulatory suitability.', schema, cleanImage);
+    const parsed = JSON.parse(raw);
+    if (!valid(schema, parsed)) throw new Error('Local model produced an invalid specification. Retry with more detailed input.');
+    if (!Number.isInteger(Number(requiredQuantity)) || Number(requiredQuantity)<1 || Number(requiredQuantity)>10000) throw new Error('Quantity must be 1–10000.');
+    const grams=parsed.slicerConfig.estimatedGrams;
+    const minutes=parsed.slicerConfig.printTimeMinutes;
+    if(grams<=0 || minutes<=0 || ['length','width','height','wallThickness'].some(k=>parsed.dimensionsMm[k]<=0)) throw new Error('Model returned invalid dimensions, weight or duration.');
+    const round=(x:number)=>Math.round(x*100)/100;
+    const materialCost=round(grams*0.032);
+    const electricity=round(minutes/60*0.024);
+    const price=round(Math.max(25, materialCost+electricity+minutes/60*20));
+    const total=round(price*Number(requiredQuantity));
+    const profit=round((price-materialCost-electricity)*Number(requiredQuantity));
+    Object.assign(parsed.pricingEconomics,{unitMaterialCost:materialCost,unitElectricityCost:electricity,suggestedUnitPrice:price,totalQuotePrice:total,estimatedNetProfit:profit,profitMarginPercent:round(profit/total*100)});
+    parsed.qualityNotes.unshift('Illustrative pricing: assumes $32/kg filament, $0.024/hour electricity and $20/hour machine rate; excludes labor, overhead and failures.');
+    parsed.qualityNotes.unshift('AI draft only: verify measurements, tolerances, material, costs and slicer settings before manufacturing.');
     return res.json({ success: true, data: parsed });
   } catch (error: any) {
-    console.error('Error analyzing part with Gemini:', error);
-    // Provide an intelligent fallback if API key quota or transient error occurs
+    console.error('Error analyzing part with local Ollama:', error);
+    // Provide an intelligent fallback if local inference error occurs
     return res.status(500).json({
       success: false,
       error: error.message || 'Failed to analyze part specification',
@@ -354,16 +364,13 @@ app.post('/api/generate-cad-script', async (req, res) => {
   try {
     const { partName, dimensions, features } = req.body;
 
-    const response = await getAI().models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: `Generate a clean, parametric OpenSCAD script for:
+    const code = await localAI(`Generate a clean, parametric OpenSCAD script for:
 Part: ${partName}
 Dimensions: Length ${dimensions?.length}mm, Width ${dimensions?.width}mm, Height ${dimensions?.height}mm, Wall ${dimensions?.wallThickness}mm, Bore ${dimensions?.boreDiameter || 0}mm
 Features: ${features || 'chamfered edges, mounting holes, reinforced stress gussets'}.
-Include variables at top so user can customize dimensions directly. Return raw OpenSCAD code with comments.`,
-    });
+Include variables at top so user can customize dimensions directly. Return raw OpenSCAD code with comments.`, 'Return concise plain OpenSCAD source only, at most 350 tokens. This is a draft for manual inspection, not verified manufacture-ready code.');
+    return res.json({ success: true, code: code.replace(/^```(?:openscad)?\s*/i,'').replace(/\s*```$/,'') });
 
-    return res.json({ success: true, code: response.text });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }

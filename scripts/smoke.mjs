@@ -5,7 +5,7 @@ const listener=net.createServer();
 await new Promise((resolve,reject)=>listener.listen(0,'127.0.0.1',resolve).on('error',reject));
 const port=listener.address().port;
 await new Promise(resolve=>listener.close(resolve));
-const child=spawn(process.execPath,['--import','tsx','server.ts'],{env:{...process.env,PORT:String(port),NODE_ENV:'production',GEMINI_API_KEY:''},stdio:'inherit'});
+const child=spawn(process.execPath,['--import','tsx','server.ts'],{env:{...process.env,PORT:String(port),NODE_ENV:'production',OLLAMA_MODEL:'unavailable-test-model'},stdio:'inherit'});
 const base='http://127.0.0.1:'+port;
 let ready=false;
 try {

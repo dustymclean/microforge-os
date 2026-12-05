@@ -1,6 +1,6 @@
 # MicroForge OS
 
-3D micro-factory workbench for parametric part customization, production queue, spool inventory and illustrative profitability analytics. Data is seeded and held in memory; it is not linked to physical printers or live orders. Gemini-assisted analysis and CAD generation require your own API key. Review generated CAD before manufacturing.
+3D micro-factory workbench for parametric part customization, production queue, spool inventory and illustrative profitability analytics. Data is seeded and held in memory; it is not linked to physical printers or live orders. Local Ollama-assisted analysis and CAD drafting require a downloaded local model. Review generated CAD before manufacturing.
 
 ## Quick start (macOS, Linux, Windows)
 
@@ -15,7 +15,7 @@ Open http://127.0.0.1:3000. Stop with Ctrl+C. For a different port set the PORT 
 
 ## Optional AI configuration
 
-Copy .env.example to .env, then add your own GEMINI_API_KEY. Never commit this file. Do not expose the local service to the public internet. External AI features depend on provider access, model availability and quota.
+Install and start Ollama, then run `ollama pull qwen2.5:3b`. Copy .env.example to .env to select another downloaded model, or set OLLAMA_VISION_MODEL to a downloaded vision-capable model for image input. No cloud API key is needed. Review estimated dimensions, costs, material recommendations and CAD output before making any part. Do not use this prototype to certify food-contact or load-bearing parts.
 
 ## Production build
 
@@ -29,6 +29,8 @@ npm start
 
 ## Verification
 
-Run `npm run build && npm test` to exercise the production server and representative API endpoints without a live key. The sample/demo experience does not require a live account. Live external integrations require credentials and independent verification.
+Run `npm run build && npm test` to exercise the production server and representative API endpoints without a model. The sample/demo experience does not require a live account. AI features require a local model.
 
 Source maintained by Dusty McLean. Proprietary; no license to redistribute is granted.
+
+The seeded names, orders, costs and inventory are fictional demonstration values. This is not connected to physical equipment or a safety-certified manufacturing system.

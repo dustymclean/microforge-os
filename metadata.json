@@ -1,6 +1,5 @@
 {
-  "name": "MicroForge OS - Autonomous On-Demand 3D Micro-Factory",
-  "description": "An autonomous micro-manufacturing and replacement parts engine that turns small-scale 3D printers into high-margin passive revenue machines with instant CAD generation, dynamic pricing, and inventory dispatch.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "name": "MicroForge OS",
+  "description": "Local-first 3D micro-factory prototype and parametric design workbench.",
+  "requestFramePermissions": []
 }

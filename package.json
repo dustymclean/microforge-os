@@ -13,7 +13,6 @@
     "test": "node scripts/smoke.mjs"
   },
   "dependencies": {
-    "@google/genai": "^3.0.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",

@@ -95,47 +95,8 @@ export const PartCustomizer: React.FC<PartCustomizerProps> = ({
       setAnalysisResult(spec);
       onApplySpec(spec);
     } catch (err: any) {
-      console.warn('Using intelligent client-side parametric generator due to API error:', err);
-      // Fallback robust calculation so user workflow is 100% uninterrupted
-      const fallbackSpec: PartSpec = {
-        partName: prompt ? prompt.slice(0, 40) : 'Parametric Replacement Fixture',
-        partSummary: 'Engineered with reinforced wall perimeters and optimized stress radius for high cyclic durability.',
-        category,
-        recommendedMaterial: currentMaterial === 'FOOD_PETG' ? 'Food-Safe PETG' : 'Carbon-Fiber PETG',
-        materialRationale: 'Exceptional layer adhesion, heat deflection up to 75°C, and high impact resistance.',
-        dimensionsMm: {
-          length: currentDimensions.length,
-          width: currentDimensions.width,
-          height: currentDimensions.height,
-          wallThickness: 3.6,
-          boreDiameter: 22,
-          toleranceMm: 0.25,
-        },
-        slicerConfig: {
-          infillPercent: 35,
-          infillPattern: 'Gyroid',
-          perimeters: 4,
-          layerHeightMm: 0.2,
-          estimatedGrams: 65,
-          printTimeMinutes: 110,
-        },
-        pricingEconomics: {
-          unitMaterialCost: 2.15,
-          unitElectricityCost: 0.28,
-          suggestedUnitPrice: 48.0,
-          totalQuotePrice: 48.0 * quantity,
-          estimatedNetProfit: (48.0 - 2.43) * quantity,
-          profitMarginPercent: 91,
-          oemReplacementCost: 145.0,
-        },
-        qualityNotes: [
-          'Print with 4 wall perimeters for maximum shear resistance',
-          'Gyroid infill distributes multidirectional impact forces',
-          'Cooling fan set to 40% for optimal inter-layer molecular fusion',
-        ],
-      };
-      setAnalysisResult(fallbackSpec);
-      onApplySpec(fallbackSpec);
+      setErrorMessage('Local AI unavailable: '+(err.message || 'check the installed Ollama model')+'. Manual 3D controls remain available.');
+      setAnalysisResult(null);
     } finally {
       setIsAnalyzing(false);
     }
@@ -171,10 +132,10 @@ export const PartCustomizer: React.FC<PartCustomizerProps> = ({
         <div>
           <h2 className="text-lg font-semibold text-white flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-amber-400" />
-            <span>Autonomous AI Part Reverse-Engineer & Spec Quoter</span>
+            <span>Local AI Draft Part Specification & Quote</span>
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Turn customer requests or broken OEM parts into instant CAD specs, slicer configs, and profitable invoices.
+            Draft part specifications and pricing assumptions. Verify dimensions, materials and safety before fabrication.
           </p>
         </div>
 
@@ -300,12 +261,12 @@ export const PartCustomizer: React.FC<PartCustomizerProps> = ({
             {isAnalyzing ? (
               <>
                 <div className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                <span>Gemini Analyzing Stresses & Slicer Parameters...</span>
+                <span>Local Ollama drafting part specifications...</span>
               </>
             ) : (
               <>
                 <Zap className="w-4 h-4 text-slate-950" />
-                <span>Generate Autonomous CAD Spec & Instant Quote</span>
+                <span>Draft CAD Spec & Estimated Quote</span>
               </>
             )}
           </button>
@@ -317,7 +278,7 @@ export const PartCustomizer: React.FC<PartCustomizerProps> = ({
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <span className="text-xs font-semibold text-slate-300">Automated Quote Economics</span>
               <span className="text-[11px] font-mono text-emerald-400">
-                {analysisResult ? `${analysisResult.pricingEconomics.profitMarginPercent}% Net Margin` : 'Target >85% Margin'}
+                {analysisResult ? `${analysisResult.pricingEconomics.profitMarginPercent}% Estimated contribution margin` : 'Illustrative estimate'}
               </span>
             </div>
 
@@ -381,7 +342,7 @@ export const PartCustomizer: React.FC<PartCustomizerProps> = ({
               </div>
             ) : (
               <div className="py-8 text-center text-xs text-slate-500">
-                <p>Click &quot;Generate Autonomous CAD Spec&quot; or select one of the presets above to view automated margins and manufacturing specs.</p>
+                <p>Click &quot;Draft CAD Spec&quot; or select one of the presets above to view automated margins and manufacturing specs.</p>
               </div>
             )}
           </div>
@@ -401,7 +362,7 @@ export const PartCustomizer: React.FC<PartCustomizerProps> = ({
                 disabled={!analysisResult}
                 className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shadow-md"
               >
-                <span>Dispatch to Autonomous Print Queue</span>
+                <span>Add to simulated print queue</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}
