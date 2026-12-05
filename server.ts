@@ -1,0 +1,493 @@
+import express from 'express';
+import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI, Type } from '@google/genai';
+
+dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+
+app.use(express.json({ limit: '30mb' }));
+
+// Server-side Google Gen AI initialization
+const getAI = () => new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY || '',
+  httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build',
+    },
+  },
+});
+
+// In-memory data store for live sessions (with rich seeded production orders & inventory)
+interface SpoolInventory {
+  id: string;
+  name: string;
+  material: 'PETG' | 'PLA_TOUGH' | 'TPU_FLEX' | 'CF_PETG' | 'FOOD_PETG';
+  color: string;
+  colorHex: string;
+  spoolWeightGrams: number;
+  remainingGrams: number;
+  costPerKg: number;
+  temperatureNozzle: number;
+  temperatureBed: number;
+  recommendedFor: string;
+}
+
+let inventory: SpoolInventory[] = [
+  {
+    id: 'spool-01',
+    name: 'Industrial PETG Black (High-Impact)',
+    material: 'PETG',
+    color: 'Matte Industrial Black',
+    colorHex: '#1e293b',
+    spoolWeightGrams: 1000,
+    remainingGrams: 785,
+    costPerKg: 24.00,
+    temperatureNozzle: 240,
+    temperatureBed: 80,
+    recommendedFor: 'Warehouse fixtures, brackets, outdoor mounts, mechanical gears',
+  },
+  {
+    id: 'spool-02',
+    name: 'FDA-Compliant Food-Safe PETG (Clear/Natural)',
+    material: 'FOOD_PETG',
+    color: 'Natural Translucent',
+    colorHex: '#e2e8f0',
+    spoolWeightGrams: 1000,
+    remainingGrams: 890,
+    costPerKg: 38.00,
+    temperatureNozzle: 235,
+    temperatureBed: 75,
+    recommendedFor: 'Pixie’s Pantry dispensers, syrup pumps, food-contact funnels, bakery clips',
+  },
+  {
+    id: 'spool-03',
+    name: 'Engineering PLA-Tough (Safety High-Vis Orange)',
+    material: 'PLA_TOUGH',
+    color: 'Safety Warning Orange',
+    colorHex: '#f97316',
+    spoolWeightGrams: 1000,
+    remainingGrams: 640,
+    costPerKg: 26.50,
+    temperatureNozzle: 215,
+    temperatureBed: 60,
+    recommendedFor: '5S Tool shadow trays, workshop organizers, alignment jigs, dial knobs',
+  },
+  {
+    id: 'spool-04',
+    name: 'Vibration-Damping TPU 95A (Heavy-Duty Blue)',
+    material: 'TPU_FLEX',
+    color: 'Cobalt Flexible Blue',
+    colorHex: '#2563eb',
+    spoolWeightGrams: 1000,
+    remainingGrams: 920,
+    costPerKg: 42.00,
+    temperatureNozzle: 228,
+    temperatureBed: 50,
+    recommendedFor: 'Gaskets, scanner shock-boots, conveyor bump stops, snap grommets',
+  },
+  {
+    id: 'spool-05',
+    name: 'Carbon-Fiber Reinforced PETG (Rigid Stealth)',
+    material: 'CF_PETG',
+    color: 'Carbon Charcoal',
+    colorHex: '#0f172a',
+    spoolWeightGrams: 1000,
+    remainingGrams: 510,
+    costPerKg: 54.00,
+    temperatureNozzle: 250,
+    temperatureBed: 85,
+    recommendedFor: 'Forklift scanner holsters, drone brackets, drone clamps, motor mounts',
+  },
+];
+
+interface ProductionOrder {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  customerCompany: string;
+  partName: string;
+  category: 'Food Service & Pantry' | 'Warehouse & Logistics' | 'Industrial & Repair' | 'Custom Commercial';
+  material: string;
+  quantity: number;
+  estimatedGrams: number;
+  printTimeMinutes: number;
+  quotedPrice: number;
+  materialCost: number;
+  netMargin: number;
+  status: 'QUEUED' | 'PRINTING' | 'COOLING' | 'QUALITY_CHECK' | 'DISPATCHED' | 'DELIVERED';
+  progressPercent: number;
+  reorderToken: string;
+  createdAt: string;
+  specs: {
+    dimensions: string;
+    infillPercent: number;
+    wallPerimeters: number;
+    layerHeightMm: number;
+  };
+}
+
+let productionOrders: ProductionOrder[] = [
+  {
+    id: 'ord-101',
+    orderNumber: 'MF-2026-089',
+    customerName: 'Marcus Vance',
+    customerCompany: 'Pixie’s Distribution Hub #4',
+    partName: 'Zebra TC57 Forklift Cradle Mount & Cable Clamp',
+    category: 'Warehouse & Logistics',
+    material: 'Carbon-Fiber Reinforced PETG',
+    quantity: 6,
+    estimatedGrams: 180,
+    printTimeMinutes: 195,
+    quotedPrice: 195.00,
+    materialCost: 9.72,
+    netMargin: 185.28,
+    status: 'PRINTING',
+    progressPercent: 68,
+    reorderToken: 'PX-DIST-ZBR-441',
+    createdAt: new Date(Date.now() - 3600000 * 2).toISOString(),
+    specs: {
+      dimensions: '142mm × 85mm × 44mm',
+      infillPercent: 35,
+      wallPerimeters: 4,
+      layerHeightMm: 0.20,
+    },
+  },
+  {
+    id: 'ord-102',
+    orderNumber: 'MF-2026-088',
+    customerName: 'Elena Rostova',
+    customerCompany: 'Pixie’s Pantry Artisan Kitchen',
+    partName: 'Food-Safe Heavy-Syrup Pump Anti-Drip Nozzle Lock',
+    category: 'Food Service & Pantry',
+    material: 'FDA-Compliant Food-Safe PETG',
+    quantity: 4,
+    estimatedGrams: 92,
+    printTimeMinutes: 110,
+    quotedPrice: 120.00,
+    materialCost: 3.50,
+    netMargin: 116.50,
+    status: 'QUEUED',
+    progressPercent: 0,
+    reorderToken: 'PX-PAN-NOZ-992',
+    createdAt: new Date(Date.now() - 3600000 * 5).toISOString(),
+    specs: {
+      dimensions: '58mm × 42mm × 32mm',
+      infillPercent: 100,
+      wallPerimeters: 5,
+      layerHeightMm: 0.16,
+    },
+  },
+  {
+    id: 'ord-103',
+    orderNumber: 'MF-2026-087',
+    customerName: 'Ray Delgado',
+    customerCompany: 'R3D Consulting Field Lab',
+    partName: '5S Rapid Caliper & Dial Indicator Shadow Dock',
+    category: 'Industrial & Repair',
+    material: 'Engineering PLA-Tough (Safety High-Vis)',
+    quantity: 2,
+    estimatedGrams: 145,
+    printTimeMinutes: 140,
+    quotedPrice: 78.00,
+    materialCost: 3.84,
+    netMargin: 74.16,
+    status: 'QUALITY_CHECK',
+    progressPercent: 100,
+    reorderToken: 'R3D-5S-DOCK-12',
+    createdAt: new Date(Date.now() - 3600000 * 12).toISOString(),
+    specs: {
+      dimensions: '220mm × 95mm × 28mm',
+      infillPercent: 20,
+      wallPerimeters: 3,
+      layerHeightMm: 0.24,
+    },
+  },
+  {
+    id: 'ord-104',
+    orderNumber: 'MF-2026-086',
+    customerName: 'Sarah Jenkins',
+    customerCompany: 'Metro Roasters Supply',
+    partName: 'Bespoke Gravity Bean Hopper Gate Slide Restrictor',
+    category: 'Food Service & Pantry',
+    material: 'FDA-Compliant Food-Safe PETG',
+    quantity: 8,
+    estimatedGrams: 240,
+    printTimeMinutes: 260,
+    quotedPrice: 240.00,
+    materialCost: 9.12,
+    netMargin: 230.88,
+    status: 'DELIVERED',
+    progressPercent: 100,
+    reorderToken: 'MRS-HOP-SLD-08',
+    createdAt: new Date(Date.now() - 3600000 * 36).toISOString(),
+    specs: {
+      dimensions: '110mm × 75mm × 14mm',
+      infillPercent: 40,
+      wallPerimeters: 4,
+      layerHeightMm: 0.20,
+    },
+  },
+];
+
+// 1. API: AI Part Spec & Autonomous Quoting Engine
+app.post('/api/analyze-part', async (req, res) => {
+  try {
+    const { prompt, imageBase64, category, requiredQuantity = 1, urgency = 'standard' } = req.body;
+
+    const systemPrompt = `You are the core CAD & manufacturing estimation intelligence inside MicroForge OS, an autonomous commercial 3D printing micro-factory.
+Your objective is to turn customer requirements, photos of broken parts, or commercial fixture requests into a ready-to-manufacture parametric CAD specification, slicer recommendation, and autonomous profit-maximizing pricing quote.
+
+The user is running an unattended 3D printing micro-factory (e.g. Ender 3 S1 / Bambu / Prusa setup) specializing in high-margin replacement parts for businesses (warehouses, packaging pantries, mechanics, labs).
+Raw filament costs: $24-$42 per 1000g.
+Standard machine operation target: $15-$30/hr billing rate.
+Minimum part price: $25.00 (ensuring massive margin over material).
+
+Respond strictly with valid JSON conforming to this schema. Include exact realistic dimensions (in mm), volume estimation, wall thickness, infill percentage, polymer choice, print time, material cost, and the automated customer quote price.`;
+
+    const userPromptText = `Request Details:
+Category: ${category || 'Industrial Replacement'}
+Description/Specification: ${prompt || 'Custom replacement bracket or fixture'}
+Quantity: ${requiredQuantity}
+Turnaround: ${urgency}
+
+Analyze this request and generate the complete parametric engineering spec, slicer configuration, and automated invoice pricing quote.`;
+
+    let parts: any[] = [];
+    if (imageBase64) {
+      // Clean base64 header if present
+      const cleanBase64 = imageBase64.replace(/^data:image\/[a-z]+;base64,/, '');
+      parts.push({
+        inlineData: {
+          mimeType: 'image/jpeg',
+          data: cleanBase64,
+        },
+      });
+    }
+    parts.push({ text: userPromptText });
+
+    const response = await getAI().models.generateContent({
+      model: 'gemini-3.8-flash',
+      contents: { parts },
+      config: {
+        systemInstruction: systemPrompt,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            partName: { type: Type.STRING, description: 'Engineering title of the manufactured part' },
+            partSummary: { type: Type.STRING, description: 'Brief functional diagnosis and mechanical design strategy' },
+            category: { type: Type.STRING, description: 'Industrial category (e.g., Food Service & Pantry, Warehouse & Logistics, Repair & Workshop)' },
+            recommendedMaterial: {
+              type: Type.STRING,
+              description: 'Recommended polymer (e.g., PETG, Food-Grade PETG, TPU 95A, Carbon-Fiber PETG, PLA Tough)'
+            },
+            materialRationale: { type: Type.STRING, description: 'Why this material resists mechanical shear, temperature, or chemical exposure' },
+            dimensionsMm: {
+              type: Type.OBJECT,
+              properties: {
+                length: { type: Type.NUMBER, description: 'X dimension in mm' },
+                width: { type: Type.NUMBER, description: 'Y dimension in mm' },
+                height: { type: Type.NUMBER, description: 'Z dimension in mm' },
+                wallThickness: { type: Type.NUMBER, description: 'Recommended wall thickness in mm' },
+                boreDiameter: { type: Type.NUMBER, description: 'Mounting hole or inner bore diameter in mm (0 if none)' },
+                toleranceMm: { type: Type.NUMBER, description: 'Snap-fit tolerance in mm (e.g., 0.25mm)' }
+              },
+              required: ['length', 'width', 'height', 'wallThickness'],
+            },
+            slicerConfig: {
+              type: Type.OBJECT,
+              properties: {
+                infillPercent: { type: Type.NUMBER, description: 'Recommended infill (e.g. 30-100%)' },
+                infillPattern: { type: Type.STRING, description: 'Gyroid, Grid, or Honeycomb' },
+                perimeters: { type: Type.NUMBER, description: 'Number of solid wall perimeters (3-6)' },
+                layerHeightMm: { type: Type.NUMBER, description: 'Layer height (0.16, 0.20, or 0.28)' },
+                estimatedGrams: { type: Type.NUMBER, description: 'Total filament weight per unit in grams' },
+                printTimeMinutes: { type: Type.NUMBER, description: 'Unattended print duration in minutes' }
+              },
+              required: ['infillPercent', 'estimatedGrams', 'printTimeMinutes']
+            },
+            pricingEconomics: {
+              type: Type.OBJECT,
+              properties: {
+                unitMaterialCost: { type: Type.NUMBER, description: 'Raw polymer cost in USD' },
+                unitElectricityCost: { type: Type.NUMBER, description: 'Power cost (0.12/kWh) in USD' },
+                suggestedUnitPrice: { type: Type.NUMBER, description: 'Optimized selling price to customer in USD' },
+                totalQuotePrice: { type: Type.NUMBER, description: 'Total order price in USD' },
+                estimatedNetProfit: { type: Type.NUMBER, description: 'Net profit pocketed by printer owner in USD' },
+                profitMarginPercent: { type: Type.NUMBER, description: 'Gross profit margin % (typically 80-92%)' },
+                oemReplacementCost: { type: Type.NUMBER, description: 'What customer would pay OEM or for equipment replacement ($70-$300)' }
+              },
+              required: ['unitMaterialCost', 'suggestedUnitPrice', 'totalQuotePrice', 'estimatedNetProfit', 'profitMarginPercent']
+            },
+            qualityNotes: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: '3 bullet points of critical printing or post-processing tips'
+            }
+          },
+          required: ['partName', 'partSummary', 'recommendedMaterial', 'dimensionsMm', 'slicerConfig', 'pricingEconomics'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    return res.json({ success: true, data: parsed });
+  } catch (error: any) {
+    console.error('Error analyzing part with Gemini:', error);
+    // Provide an intelligent fallback if API key quota or transient error occurs
+    return res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to analyze part specification',
+    });
+  }
+});
+
+// 2. API: Generate OpenSCAD / Procedural CAD script
+app.post('/api/generate-cad-script', async (req, res) => {
+  try {
+    const { partName, dimensions, features } = req.body;
+
+    const response = await getAI().models.generateContent({
+      model: 'gemini-3.8-flash',
+      contents: `Generate a clean, parametric OpenSCAD script for:
+Part: ${partName}
+Dimensions: Length ${dimensions?.length}mm, Width ${dimensions?.width}mm, Height ${dimensions?.height}mm, Wall ${dimensions?.wallThickness}mm, Bore ${dimensions?.boreDiameter || 0}mm
+Features: ${features || 'chamfered edges, mounting holes, reinforced stress gussets'}.
+Include variables at top so user can customize dimensions directly. Return raw OpenSCAD code with comments.`,
+    });
+
+    return res.json({ success: true, code: response.text });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 3. API: Get Orders & Queue
+app.get('/api/orders', (req, res) => {
+  return res.json({ success: true, orders: productionOrders });
+});
+
+// 4. API: Create New Production Order
+app.post('/api/orders', (req, res) => {
+  const { customerName, customerCompany, partName, category, material, quantity, estimatedGrams, printTimeMinutes, quotedPrice, materialCost, specs } = req.body;
+
+  const orderNum = `MF-2026-${String(productionOrders.length + 90).padStart(3, '0')}`;
+  const reorderToken = `${(customerCompany || 'CUST').replace(/[^a-zA-Z]/g, '').slice(0, 4).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  const newOrder: ProductionOrder = {
+    id: `ord-${Date.now()}`,
+    orderNumber: orderNum,
+    customerName: customerName || 'Direct Customer',
+    customerCompany: customerCompany || 'Commercial Client',
+    partName: partName || 'Custom Parametric Fixture',
+    category: category || 'Industrial & Repair',
+    material: material || 'Industrial PETG Black',
+    quantity: quantity || 1,
+    estimatedGrams: (estimatedGrams || 50) * (quantity || 1),
+    printTimeMinutes: (printTimeMinutes || 60) * (quantity || 1),
+    quotedPrice: Number(quotedPrice || 45.00),
+    materialCost: Number(materialCost || 2.50),
+    netMargin: Number((quotedPrice || 45.00) - (materialCost || 2.50)),
+    status: 'QUEUED',
+    progressPercent: 0,
+    reorderToken,
+    createdAt: new Date().toISOString(),
+    specs: specs || {
+      dimensions: '80mm × 50mm × 25mm',
+      infillPercent: 30,
+      wallPerimeters: 4,
+      layerHeightMm: 0.20,
+    },
+  };
+
+  productionOrders.unshift(newOrder);
+
+  // Automatically deduct spool inventory
+  const matchingSpool = inventory.find(s => s.name.toLowerCase().includes(material?.toLowerCase() || '') || s.material === 'PETG');
+  if (matchingSpool) {
+    matchingSpool.remainingGrams = Math.max(0, matchingSpool.remainingGrams - newOrder.estimatedGrams);
+  }
+
+  return res.json({ success: true, order: newOrder, message: 'Job successfully dispatched to Autonomous Print Queue' });
+});
+
+// 5. API: Update Order Status
+app.post('/api/orders/update-status', (req, res) => {
+  const { orderId, status, progressPercent } = req.body;
+  const target = productionOrders.find(o => o.id === orderId);
+  if (!target) {
+    return res.status(404).json({ success: false, error: 'Order not found' });
+  }
+
+  if (status) target.status = status;
+  if (progressPercent !== undefined) target.progressPercent = progressPercent;
+
+  return res.json({ success: true, order: target });
+});
+
+// 6. API: Inventory
+app.get('/api/inventory', (req, res) => {
+  return res.json({ success: true, inventory });
+});
+
+app.post('/api/inventory/replenish', (req, res) => {
+  const { spoolId, addGrams = 1000 } = req.body;
+  const spool = inventory.find(s => s.id === spoolId);
+  if (spool) {
+    spool.remainingGrams = Math.min(spool.spoolWeightGrams * 2, spool.remainingGrams + addGrams);
+  }
+  return res.json({ success: true, inventory });
+});
+
+// 7. API: Revenue & Passive Income Analytics
+app.get('/api/analytics', (req, res) => {
+  const totalRevenue = productionOrders.reduce((sum, o) => sum + o.quotedPrice, 0);
+  const totalMaterialCost = productionOrders.reduce((sum, o) => sum + o.materialCost, 0);
+  const netProfit = totalRevenue - totalMaterialCost;
+  const totalHours = Math.round(productionOrders.reduce((sum, o) => sum + o.printTimeMinutes, 0) / 60 * 10) / 10;
+  const averageHourlyRate = totalHours > 0 ? Math.round((netProfit / totalHours) * 100) / 100 : 0;
+
+  return res.json({
+    success: true,
+    metrics: {
+      totalRevenue,
+      totalMaterialCost,
+      netProfit,
+      marginPercent: totalRevenue > 0 ? Math.round((netProfit / totalRevenue) * 100) : 0,
+      totalHoursPrinted: totalHours,
+      averageHourlyRate,
+      activeJobs: productionOrders.filter(o => o.status === 'PRINTING' || o.status === 'QUEUED').length,
+      completedJobs: productionOrders.filter(o => o.status === 'DELIVERED' || o.status === 'DISPATCHED' || o.status === 'QUALITY_CHECK').length,
+    },
+  });
+});
+
+// Vite middleware in dev or static files in production
+async function startServer() {
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    app.use(express.static(path.resolve(__dirname, 'dist')));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+    });
+  }
+
+  app.listen(PORT, "127.0.0.1", () => {
+    console.log(`MicroForge OS server running on http://localhost:${PORT}`);
+  });
+}
+
+startServer();
